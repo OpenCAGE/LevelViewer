@@ -71,6 +71,26 @@ public sealed class ParsedMeshSurface
 		return true;
 	}
 
+	internal static readonly StringName FacingKey = new StringName("selection_facing");
+
+	//Godot fronts are clockwise. Sum area vectors here to avoid GPU readback
+	//during selection. Closed surfaces cancel out.
+	private Vector3 DominantFacing()
+	{
+		Vector3 sum = Vector3.Zero;
+		float area = 0f;
+		for (int i = 0; i + 2 < Indices.Length; i += 3)
+		{
+			int a = Indices[i], b = Indices[i + 1], c = Indices[i + 2];
+			if ((uint)a >= Vertices.Length || (uint)b >= Vertices.Length || (uint)c >= Vertices.Length)
+				continue;
+			Vector3 face = (Vertices[c] - Vertices[a]).Cross(Vertices[b] - Vertices[a]);
+			sum += face;
+			area += face.Length();
+		}
+		return sum.Length() > area * 0.65f ? sum : Vector3.Zero;
+	}
+
 	public ArrayMesh ToArrayMesh()
 	{
 		ArrayMesh mesh = new ArrayMesh();
@@ -92,6 +112,9 @@ public sealed class ParsedMeshSurface
 			arrays[(int)Mesh.ArrayType.Color] = Colours;
 
 		LevelViewerMeshUtil.AddSurface(mesh, Mesh.PrimitiveType.Triangles, arrays);
+		Vector3 facing = DominantFacing();
+		if (facing != Vector3.Zero)
+			mesh.SetMeta(FacingKey, facing);
 		return mesh;
 	}
 }

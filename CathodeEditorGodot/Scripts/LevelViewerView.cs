@@ -18,12 +18,13 @@ public static class LevelViewerView
 			return false;
 
 		bool hasBounds = false;
-		AccumulateAabb(root, ref bounds, ref hasBounds);
+		AccumulateAabb(root, ref bounds, ref hasBounds, false, out _);
 		return hasBounds && bounds.HasVolume();
 	}
 
-	private static void AccumulateAabb(Node root, ref Aabb bounds, ref bool hasBounds)
+	private static void AccumulateAabb(Node root, ref Aabb bounds, ref bool hasBounds, bool selection, out Vector3 facing)
 	{
+		facing = Vector3.Zero;
 		if (root == null)
 			return;
 
@@ -40,6 +41,14 @@ public static class LevelViewerView
 			{
 				bounds = hasBounds ? bounds.Merge(global) : global;
 				hasBounds = true;
+				if (selection && visual is MeshInstance3D instance && instance.IsVisibleInTree()
+					&& instance.Mesh is Mesh mesh && mesh.HasMeta(ParsedMeshSurface.FacingKey))
+				{
+					Basis basis = instance.GlobalTransform.Basis;
+					float determinant = basis.Determinant();
+					if (Mathf.Abs(determinant) > 1e-10f)
+						facing += basis.Inverse().Transposed() * mesh.GetMeta(ParsedMeshSurface.FacingKey).AsVector3() * Mathf.Abs(determinant);
+				}
 			}
 
 			//By index: GetChildren() is a native array per node, and this walks whole levels when framing
@@ -100,7 +109,7 @@ public static class LevelViewerView
 	{
 		try
 		{
-			if (!aabb.HasVolume())
+			if (!aabb.HasSurface())
 				return false;
 
 			Vector3 position = aabb.Position;
@@ -172,7 +181,10 @@ public static class LevelViewerView
 			return;
 
 		Aabb bounds = new Aabb(target.GlobalPosition, Vector3.One);
-		if (TryComputeGlobalAabb(target, out Aabb subtree))
+		bool measured = false;
+		Aabb subtree = default;
+		AccumulateAabb(target, ref subtree, ref measured, true, out Vector3 facing);
+		if (measured)
 			bounds = subtree;
 
 		if (camera == null || !GodotObject.IsInstanceValid(camera))
@@ -180,6 +192,30 @@ public static class LevelViewerView
 
 		if (camera == null || !GodotObject.IsInstanceValid(camera))
 			return;
+
+		if (measured && (facing.LengthSquared() > 1e-14f || bounds.Size.Length() < minDistance))
+		{
+			Vector3 offset = facing.LengthSquared() > 1e-14f ? facing : camera.GlobalPosition - bounds.GetCenter();
+			if (offset.LengthSquared() < 1e-14f)
+				offset = camera.GlobalTransform.Basis.Z;
+			offset = offset.Normalized();
+			//Avoid looking parallel to the up vector.
+			if (Mathf.Abs(offset.Y) > 0.999f)
+				offset = (offset + Vector3.Back * 0.08f).Normalized();
+
+			Vector2 size = camera.GetViewport().GetVisibleRect().Size;
+			float aspect = size.Y > 0 ? size.X / size.Y : 1f;
+			float halfFov = Mathf.DegToRad(camera.Fov) * 0.5f;
+			float narrow = Mathf.Atan(Mathf.Tan(halfFov) * Mathf.Min(1f, aspect));
+			float radius = bounds.Size.Length() * 0.5f;
+			float distance = Mathf.Clamp(radius * distanceScale / Mathf.Sin(narrow), 0.02f, maxDistance);
+			camera.Near = Mathf.Min(0.05f, distance * 0.1f);
+			camera.GlobalPosition = bounds.GetCenter() + offset * distance;
+			camera.LookAt(bounds.GetCenter(), Vector3.Up);
+			if (camera is LevelViewerCamera viewer)
+				viewer.SyncAnglesFromTransform();
+			return;
+		}
 
 		ApplyCameraToBounds(camera, bounds, distanceScale, minDistance, maxDistance);
 	}

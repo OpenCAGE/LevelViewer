@@ -2672,14 +2672,15 @@ public partial class AlienScene : Node3D
 
 	public bool TryPickSelectionTarget(Camera3D camera, Vector2 screenPosition, out LevelViewerPick.SelectionTarget target)
 	{
-		return TryPickSelectionTarget(camera, screenPosition, out target, out _);
+		return TryPickSelectionTarget(camera, screenPosition, out target, out _, includeMarkup: false);
 	}
 
 	public bool TryPickSelectionTarget(
 		Camera3D camera,
 		Vector2 screenPosition,
 		out LevelViewerPick.SelectionTarget target,
-		out Node3D hitEntityNode)
+		out Node3D hitEntityNode,
+		bool includeMarkup = true)
 	{
 		target = default;
 		hitEntityNode = null;
@@ -2688,6 +2689,8 @@ public partial class AlienScene : Node3D
 
 		Commands commands = _content.Level.Commands;
 		LevelViewerPick.PickHit? hit = LevelViewerPick.PickClosest(_parentNode, camera, screenPosition, _parentNode, commands);
+		if (includeMarkup && PreviewVisibilitySettings.DeepSelectMode == PreviewVisibilitySettings.DeepSelectModeKind.None)
+			PickChildMarkup(camera, screenPosition, ref hit);
 		if (!hit.HasValue)
 			return false;
 

@@ -1779,6 +1779,20 @@ public static class LevelViewerPick
 		return pathComposites.Count > 0;
 	}
 
+	//Markup can be a single plane and is drawn on both sides.
+	internal static bool TryHitMarkup(MeshInstance3D markup, Camera3D camera, Vector3 origin, Vector3 direction, out float distance)
+	{
+		distance = 0f;
+		return TryRayIntersectAabb(origin, direction, markup.GlobalTransform * markup.GetAabb(), out _)
+			&& TryRayIntersectMeshInstance(markup, camera, origin, direction, true, out distance);
+	}
+
+	internal static void ForgetMeshGeometry(Mesh mesh)
+	{
+		if (mesh != null && GodotObject.IsInstanceValid(mesh))
+			_meshGeometryCache.Remove(mesh.GetRid().Id);
+	}
+
 	private static bool TryRayIntersectMeshInstance(
 		MeshInstance3D meshInstance,
 		Camera3D camera,

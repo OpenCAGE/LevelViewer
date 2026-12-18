@@ -1,4 +1,6 @@
+using CATHODE;
 using CATHODE.Scripting;
+using CATHODE.Scripting.Internal;
 using Godot;
 using OpenCAGE;
 using OpenCAGE.UnityConnection;
@@ -7,7 +9,7 @@ using System.Collections.Generic;
 
 /// <summary>
 /// Editor-only composite markup (COMPOSITE_MARKUP): the shapes OpenCAGE sends for a composite, drawn under every instance of it
-/// behind the Markup scene filter. One shared mesh per composite and one node per instance, kept out of picking, selection
+/// behind the Markup scene filter. One shared mesh per composite and one node per instance, kept out of the general pick registry, selection
 /// highlights and composite previews, and greyed outside the composite focus; never part of the level.
 /// </summary>
 public partial class AlienScene
@@ -22,7 +24,7 @@ public partial class AlienScene
 	public void SetCompositeMarkup(string levelName, List<SyncedCompositeMarkup> markup)
 	{
 		RemoveCompositeMarkupNodes();
-		_markupMeshes.Clear();
+		ClearMarkupMeshes();
 		_markupLevel = levelName;
 
 		if (markup != null)
@@ -46,8 +48,52 @@ public partial class AlienScene
 		static string Key(string name) => (name ?? "").Replace('\\', '/').Trim('/');
 		if (_markupLevel != null && string.Equals(Key(_markupLevel), Key(levelName), StringComparison.OrdinalIgnoreCase))
 			return;
-		_markupMeshes.Clear();
+		ClearMarkupMeshes();
 		_markupLevel = null;
+	}
+
+	private void ClearMarkupMeshes()
+	{
+		foreach (ArrayMesh mesh in _markupMeshes.Values)
+			LevelViewerPick.ForgetMeshGeometry(mesh);
+		_markupMeshes.Clear();
+	}
+
+	//Only a regular selection click can hit markup. Resolve to the placement in the
+	//open composite, never an entity inside it or the markup node itself.
+	private void PickChildMarkup(Camera3D camera, Vector2 screenPosition, ref LevelViewerPick.PickHit? hit)
+	{
+		uint active = PreviewVisibilitySettings.ActiveCompositeId;
+		if (active == 0 || _markupMeshes.Count == 0 || !RenderFilters.IsSceneFilterEnabled(SceneFilterKind.Markup))
+			return;
+
+		Vector3 origin = camera.ProjectRayOrigin(screenPosition);
+		Vector3 direction = camera.ProjectRayNormal(screenPosition).Normalized();
+		Commands commands = _content.Level.Commands;
+		foreach (Node node in _parentNode.GetTree().GetNodesInGroup(LevelViewerCompositeFocus.MarkupGroupName))
+		{
+			if (node is not MeshInstance3D markup || markup.IsQueuedForDeletion() || !markup.IsVisibleInTree()
+				|| markup.GetMeta(LevelViewerCompositeFocus.MarkupCompositeMeta).AsUInt32() == active
+				|| markup.GetParent() is not Node3D instance || instance == _parentNode
+				|| !LevelViewerPick.TryHitMarkup(markup, camera, origin, direction, out float distance)
+				|| (hit.HasValue && distance >= hit.Value.Distance)
+				|| !LevelViewerCompositeFocus.IsPickOwnerInScope(instance, commands))
+				continue;
+
+			//A deeper descendant selects the same direct child as a model in that descendant.
+			for (Node current = instance; current != null && current != _parentNode; current = current.GetParent())
+			{
+				if (current is not Node3D placement || !_nodeEntities.TryGetValue(placement, out Entity entity))
+					continue;
+				if (placement.IsQueuedForDeletion() || LevelViewerPick.IsOwnerSuppressed(placement))
+					break;
+				if (!TryGetOwnerCompositeId(placement, out uint owner) || owner != active)
+					continue;
+				if (LevelViewerPick.IsCompositeInstanceEntity(entity, commands))
+					hit = new LevelViewerPick.PickHit(placement, distance) { Position = origin + direction * distance };
+				break;
+			}
+		}
 	}
 
 	/// <summary>Markup onto every instance of a marked composite that hasn't got it (after a populate, or a new set).</summary>

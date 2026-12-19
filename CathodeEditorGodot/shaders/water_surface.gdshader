@@ -11,7 +11,7 @@
 // read by REFLECTION_PERTURBATION_STRENGTH pixels - which is what breaks the game's mirror up, and, read from the mips the
 // moving lookup asks for, softens it where the ripples are small on screen.
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
 global uniform float viewer_exposure;
 // OpenCAGE's Render Water: 0 draws none at all
@@ -145,16 +145,22 @@ void fragment() {
 		}
 	}
 
-	// How much deeper the level lies behind this pixel, along the view (the game's linear depths)
-	float behind = -view_at(SCREEN_UV, INV_PROJECTION_MATRIX).z;
-	float depth = max(behind - VERTEX.z * -1.0, 0.0);
-	float t_mid = clamp(depth / max(fog_depths.x, 0.0001), 0.0, 1.0);
-	float t_end = clamp((depth - fog_depths.x) / max(fog_depths.y - fog_depths.x, 0.0001), 0.0, 1.0);
-	vec4 fog = mix(mix(fog_initial, fog_mid, t_mid), fog_end, t_end);
-	float soft = softness > 0.0 ? (cos((1.0 - clamp(depth / softness, 0.0, 1.0)) * PI) + 1.0) * 0.5 : 1.0;
-	float alpha = clamp(fog.a, 0.0, 1.0) * soft;
-	// premultiplied as the game blends it: the fog's colour squared, by its alpha twice (the mask's once)
-	vec3 colour = fogged(textureLod(screen_texture, SCREEN_UV, 0.0).rgb, behind, CAMERA_VISIBLE_LAYERS) * (1.0 - alpha * mask) + fog.rgb * fog.rgb * alpha * alpha * mask * viewer_exposure;
+	//A masked puddle contributes only the reflection. With premultiplied
+	//blending, zero alpha keeps the destination and adds the reflected light.
+	bool reflection_only = use_mesh_normal && use_alpha_mask;
+	vec3 colour = vec3(0.0);
+	if (!reflection_only) {
+		// How much deeper the level lies behind this pixel, along the view (the game's linear depths)
+		float behind = -view_at(SCREEN_UV, INV_PROJECTION_MATRIX).z;
+		float depth = max(behind - VERTEX.z * -1.0, 0.0);
+		float t_mid = clamp(depth / max(fog_depths.x, 0.0001), 0.0, 1.0);
+		float t_end = clamp((depth - fog_depths.x) / max(fog_depths.y - fog_depths.x, 0.0001), 0.0, 1.0);
+		vec4 fog = mix(mix(fog_initial, fog_mid, t_mid), fog_end, t_end);
+		float soft = softness > 0.0 ? (cos((1.0 - clamp(depth / softness, 0.0, 1.0)) * PI) + 1.0) * 0.5 : 1.0;
+		float alpha = clamp(fog.a, 0.0, 1.0) * soft;
+		// premultiplied as the game blends it: the fog's colour squared, by its alpha twice (the mask's once)
+		colour = fogged(textureLod(screen_texture, SCREEN_UV, 0.0).rgb, behind, CAMERA_VISIBLE_LAYERS) * (1.0 - alpha * mask) + fog.rgb * fog.rgb * alpha * alpha * mask * viewer_exposure;
+	}
 
 	if (reflective) {
 		vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -283,5 +289,5 @@ void fragment() {
 	}
 
 	ALBEDO = colour;
-	ALPHA = 1.0;
+	ALPHA = reflection_only ? 0.0 : 1.0;
 }

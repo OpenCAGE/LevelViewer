@@ -458,9 +458,8 @@ public static class AlienSceneMaterials
 		water.SetShaderParameter("fresnel", new Vector3(One("MIN_FRESNEL", 0f), One("MAX_FRESNEL", 1f), One("FRESNEL_POWER", 1f)));
 		water.SetShaderParameter("reflective", HasShaderFeature(shader, "REFLECTIVE_MAPPING"));
 		water.SetShaderParameter("use_mesh_normal", true);
-		/* Its soft edge is the entity's (softness_edge, an instance constant the material doesn't carry): a centimetre, as
-		   the levels' puddles have it. A puddle lies flush on the floor, so its fog fades out to nothing there and it is the
-		   reflection alone - without it, MUTHUR core's puddle's white first stop painted it white. */
+		//Unmasked water fades its depth fog over a centimetre (softness_edge is an
+		//instance constant). Masked puddles skip depth fog regardless of floor clearance.
 		water.SetShaderParameter("softness", 0.01f);
 		string[] samplerNames = System.Enum.GetNames(simple ? typeof(CA_SIMPLEWATER.SAMPLERS) : typeof(CA_NONINTERACTIVE_WATER.SAMPLERS));
 		Texture2D Sampler(string sampler)

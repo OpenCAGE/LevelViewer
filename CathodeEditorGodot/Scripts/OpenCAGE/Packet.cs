@@ -414,6 +414,10 @@ namespace OpenCAGE.UnityConnection
         // State info overlays: index into Level.StateResources, or -1 for off.
         public int show_navmesh_state = -1;
         public int show_cover_state = -1;
+        public bool show_navmesh_metadata = false;
+        public bool show_cover_metadata = false;
+        public bool hide_backstage_navmesh = false;
+        public int metadata_range = LevelViewerViewportDefinitions.DefaultMetadataRange;
         // Tint the level's geometry by the zone each part of it belongs to ('Show Zones' on the toolbar).
         public bool show_zones = false;
 

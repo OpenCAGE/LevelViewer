@@ -50,6 +50,25 @@ namespace OpenCAGE.UnityConnection
 
     public static class LevelViewerViewportDefinitions
     {
+        public const int DefaultMetadataRange = 10;
+        public const int UnlimitedMetadataRange = -1;
+
+        public static int NormalizeMetadataRange(int metres)
+        {
+            switch (metres)
+            {
+                case 5:
+                case 10:
+                case 15:
+                case 20:
+                case 30:
+                case UnlimitedMetadataRange:
+                    return metres;
+                default:
+                    return DefaultMetadataRange;
+            }
+        }
+
         /// <summary>What a new install starts with, and what a viewer takes from an OpenCAGE too old to say.</summary>
         public const LevelViewerAntialiasMode DefaultAntialiasMode = LevelViewerAntialiasMode.Smaa;
 

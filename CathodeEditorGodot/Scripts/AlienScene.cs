@@ -37,8 +37,7 @@ public partial class AlienScene : Node3D
 	private Node3D _parentNode = null;
 	private CollisionMeshOverlay _collisionOverlay = null;
 	private StateInfoOverlay _stateInfoOverlay = null;
-	private int _pendingNavMeshState = -1;
-	private int _pendingCoverState = -1;
+	private StateInfoDisplay _pendingStateInfo = StateInfoDisplay.Off;
 	public Node3D ParentNode => _parentNode;
 	public IReadOnlyDictionary<Node3D, Entity> NodeEntities => _nodeEntities;
 
@@ -1376,7 +1375,7 @@ public partial class AlienScene : Node3D
 		_stateInfoOverlay.Setup(_content);
 		//Never part of a composite's preview, and the nav mesh is not cheap to draw a thousand times
 		if (!_previewBatchPopulate)
-			ApplyStateInfoOverlays(_pendingNavMeshState, _pendingCoverState);
+			ApplyStateInfoOverlays(_pendingStateInfo);
 
 		if (!_previewBatchPopulate)
 			ViewerLog.Print("Loading composite " + comp?.name + "...");
@@ -5417,13 +5416,12 @@ public partial class AlienScene : Node3D
 
 	/* Show the requested state's generated nav data. Remembered so a level (re)populate can reapply it -
 	   the files are rebuilt by an instanced save, so this re-reads them rather than caching. */
-	public void ApplyStateInfoOverlays(int navMeshState, int coverState)
+	public void ApplyStateInfoOverlays(StateInfoDisplay display)
 	{
-		_pendingNavMeshState = navMeshState;
-		_pendingCoverState = coverState;
+		_pendingStateInfo = display;
 
 		if (_stateInfoOverlay != null && GodotObject.IsInstanceValid(_stateInfoOverlay))
-			_stateInfoOverlay.Apply(navMeshState, coverState);
+			_stateInfoOverlay.Apply(display);
 	}
 
 	/* OpenCAGE saved the level, so the generated nav data on disk is not the data we read when we
@@ -5446,7 +5444,7 @@ public partial class AlienScene : Node3D
 		ViewerLog.Print("[StateInfo] Re-read " + _content.Level.StateResources.Count + " state(s) from disk after a save.");
 
 		if (_stateInfoOverlay != null && GodotObject.IsInstanceValid(_stateInfoOverlay))
-			_stateInfoOverlay.Rebuild(_pendingNavMeshState, _pendingCoverState);
+			_stateInfoOverlay.Rebuild(_pendingStateInfo);
 	}
 
 	/* Flip the scene geometry categories on/off in place */

@@ -853,18 +853,16 @@ public partial class CommandsEditorConnection : Node3D
         }
 
         bool stateInfoDirty = false;
-        int navMeshState = -1;
-        int coverState = -1;
+        StateInfoDisplay stateInfo;
         lock (_lock)
         {
             stateInfoDirty = _stateInfoDirty;
             _stateInfoDirty = false;
-            navMeshState = _pendingNavMeshState;
-            coverState = _pendingCoverState;
+            stateInfo = _pendingStateInfo;
         }
 
         if (stateInfoDirty && _scene != null && _scene.Content.Loaded)
-            _scene.ApplyStateInfoOverlays(navMeshState, coverState);
+            _scene.ApplyStateInfoOverlays(stateInfo);
 
         if (sceneFiltersDirty && _scene != null && _scene.Content.Loaded)
             _scene.RefreshSceneGeometryFilters();
@@ -1116,8 +1114,7 @@ public partial class CommandsEditorConnection : Node3D
                 _showCameraPosition = packet.show_camera_position;
                 ApplyViewerSettings(packet);
                 ApplyActiveComposite(packet);
-                _pendingNavMeshState = packet.show_navmesh_state;
-                _pendingCoverState = packet.show_cover_state;
+                _pendingStateInfo = new StateInfoDisplay(packet);
                 _stateInfoDirty = true;
                 if (RenderFilters.ApplySceneFiltersFromPacket(packet.scene_render_filters))
                     MarkSceneFiltersDirty();
@@ -1377,8 +1374,7 @@ public partial class CommandsEditorConnection : Node3D
                 && activeCompositeChanged
                 && PreviewVisibilitySettings.HideNestedScriptEntities;
 
-            _pendingNavMeshState = packet.show_navmesh_state;
-            _pendingCoverState = packet.show_cover_state;
+            _pendingStateInfo = new StateInfoDisplay(packet);
             _stateInfoDirty = true;
             if (RenderFilters.ApplySceneFiltersFromPacket(packet.scene_render_filters))
                 MarkSceneFiltersDirty();
@@ -2938,8 +2934,7 @@ public partial class CommandsEditorConnection : Node3D
     private bool _sceneFiltersDirty = false;
     private bool _zonesDirty = false;
     private bool _stateInfoDirty = false;
-    private int _pendingNavMeshState = -1;
-    private int _pendingCoverState = -1;
+    private StateInfoDisplay _pendingStateInfo = StateInfoDisplay.Off;
 
     /* Occlusion/collision geometry is spawned hidden, so a filter change is only a visibility flip */
     private void MarkSceneFiltersDirty()

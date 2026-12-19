@@ -1,4 +1,3 @@
-using CATHODE;
 using Godot;
 
 /// <summary>
@@ -225,20 +224,19 @@ public sealed class LevelViewerMeasure
 			return true;
 		}
 
-		Commands commands = scene.Content?.Level?.Commands;
+		LevelViewerPick.PickHit? hit = LevelViewerPick.PickForMeasurement(camera, screenPosition);
+		if (!hit.HasValue)
+			return false;
+
 		Vector3 world;
 		if (vertexSnap)
 		{
 			//An icon has no vertices worth the name: its entity's origin comes back instead
-			if (!LevelViewerPick.TryPickNearestVertex(camera, screenPosition, root, commands, null, out world))
+			if (!LevelViewerPick.TryGetNearestVertex(hit, out world))
 				return false;
 		}
 		else
 		{
-			LevelViewerPick.PickHit? hit = LevelViewerPick.PickClosest(root, camera, screenPosition, root, commands);
-			if (!hit.HasValue)
-				return false;
-
 			//An icon is a flat quad facing the camera, so where on it the click landed means nothing: its entity's origin does
 			if (hit.Value.HitNode is MeshInstance3D mesh && GodotObject.IsInstanceValid(mesh)
 				&& PreviewVisualUtility.IsIconBillboardMaterial(mesh.MaterialOverride ?? mesh.GetActiveMaterial(0)))

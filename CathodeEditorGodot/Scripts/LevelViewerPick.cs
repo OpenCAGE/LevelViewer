@@ -132,7 +132,7 @@ public static class LevelViewerPick
 	/// Collects registered pick meshes for <paramref name="root"/> and nested entity nodes under it.
 	/// Walks the entity tree only — not every mesh in the scene subtree.
 	/// </summary>
-	public static void CollectPickMeshesForEntitySubtree(Node3D root, List<MeshInstance3D> destination)
+	public static void CollectPickMeshesForEntitySubtree(Node3D root, List<MeshInstance3D> destination, bool includeMarkup = false)
 	{
 		if (root == null || destination == null || !GodotObject.IsInstanceValid(root))
 			return;
@@ -147,10 +147,17 @@ public static class LevelViewerPick
 			if (child is not Node3D child3D || !GodotObject.IsInstanceValid(child3D))
 				continue;
 
+			//Selection overlays include markup at every depth. Geometry queries
+			//such as bounds and snapping still use only registered meshes.
+			if (includeMarkup && child3D is MeshInstance3D mesh && mesh.IsInGroup(LevelViewerCompositeFocus.MarkupGroupName))
+			{
+				if (!mesh.IsQueuedForDeletion()) destination.Add(mesh);
+				continue;
+			}
 			if (!AlienScene.HasOwnerComposite(child3D))
 				continue;
 
-			CollectPickMeshesForEntitySubtree(child3D, destination);
+			CollectPickMeshesForEntitySubtree(child3D, destination, includeMarkup);
 		}
 	}
 
@@ -613,7 +620,8 @@ public static class LevelViewerPick
 		Vector3 origin,
 		Vector3 direction,
 		ref PickHit? best,
-		bool forceDoubleSided = false)
+		bool forceDoubleSided = false,
+		bool visibleOnly = false)
 	{
 		if (!_pickablesByOwner.TryGetValue(owner, out List<MeshInstance3D> meshes) || meshes.Count == 0)
 			return false;
@@ -630,6 +638,9 @@ public static class LevelViewerPick
 		{
 			MeshInstance3D meshInstance = meshes[i];
 			if (meshInstance == null || !GodotObject.IsInstanceValid(meshInstance))
+				continue;
+
+			if (visibleOnly && (meshInstance.IsQueuedForDeletion() || !meshInstance.IsVisibleInTree()))
 				continue;
 
 			if (!TryRayIntersectMeshInstance(meshInstance, camera, origin, direction, forceDoubleSided, out float distance))
@@ -747,6 +758,22 @@ public static class LevelViewerPick
 		return true;
 	}
 
+	//The ruler can reach the surrounding level even when the editor has
+	//greyed it out. Leave the selection and transform tools' scope intact.
+	internal static PickHit? PickForMeasurement(Camera3D camera, Vector2 screenPosition)
+	{
+		Vector3 origin = camera.ProjectRayOrigin(screenPosition);
+		Vector3 direction = camera.ProjectRayNormal(screenPosition).Normalized();
+		PickHit? best = null;
+		foreach (Node3D owner in _pickablesByOwner.Keys)
+		{
+			if (!GodotObject.IsInstanceValid(owner) || IsOwnerSuppressed(owner))
+				continue;
+			TryPickOwner(owner, camera, origin, direction, ref best, visibleOnly: true);
+		}
+		return best;
+	}
+
 	public static PickHit? PickClosest(
 		Node3D searchRoot,
 		Camera3D camera,
@@ -847,6 +874,12 @@ public static class LevelViewerPick
 		Vector3 origin = camera.ProjectRayOrigin(screenPosition);
 		Vector3 direction = camera.ProjectRayNormal(screenPosition);
 		PickHit? hit = RaycastClosest(origin, direction, camera, contentRoot, commands, excludeOwner);
+		return TryGetNearestVertex(hit, out worldVertex);
+	}
+
+	internal static bool TryGetNearestVertex(PickHit? hit, out Vector3 worldVertex)
+	{
+		worldVertex = Vector3.Zero;
 		if (hit == null || hit.Value.HitNode is not MeshInstance3D meshInstance || !GodotObject.IsInstanceValid(meshInstance))
 			return false;
 

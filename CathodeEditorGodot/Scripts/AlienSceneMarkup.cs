@@ -9,13 +9,13 @@ using System.Collections.Generic;
 
 /// <summary>
 /// Editor-only composite markup (COMPOSITE_MARKUP): the shapes OpenCAGE sends for a composite, drawn under every instance of it
-/// behind the Markup scene filter. One shared mesh per composite and one node per instance, kept out of the general pick registry, selection
-/// highlights and composite previews, and greyed outside the composite focus; never part of the level.
+/// behind the Markup scene filter. One shared mesh per composite and one node per instance, kept out of the general pick registry
+/// and composite previews, and greyed outside the composite focus; never part of the level.
 /// </summary>
 public partial class AlienScene
 {
 	internal static readonly StringName MarkupNodeName = new StringName("OpenCAGE_Markup");
-	private static readonly NodePath MarkupNodePath = new NodePath("OpenCAGE_Markup");
+	internal static readonly NodePath MarkupNodePath = new NodePath("OpenCAGE_Markup");
 
 	private readonly Dictionary<uint, ArrayMesh> _markupMeshes = new Dictionary<uint, ArrayMesh>();
 	private string _markupLevel;
@@ -38,7 +38,10 @@ public partial class AlienScene
 		}
 
 		if (_content.Loaded)
+		{
 			RefreshCompositeMarkup();
+			LevelViewerSelection.RecollectAfterMarkupChange();
+		}
 		ViewerLog.Print("[Markup] " + _markupMeshes.Count + " composite(s) with markup for " + levelName);
 	}
 
@@ -59,9 +62,9 @@ public partial class AlienScene
 		_markupMeshes.Clear();
 	}
 
-	//Only a regular selection click can hit markup. Resolve to the placement in the
-	//open composite, never an entity inside it or the markup node itself.
-	private void PickChildMarkup(Camera3D camera, Vector2 screenPosition, ref LevelViewerPick.PickHit? hit)
+	//End the hit chain at the marked placement. Normal selection, deep selection
+	//and drilling can then use their usual paths without picking inside the markup.
+	private void PickChildMarkup(Camera3D camera, Vector2 screenPosition, bool drilling, ref LevelViewerPick.PickHit? hit)
 	{
 		uint active = PreviewVisibilitySettings.ActiveCompositeId;
 		if (active == 0 || _markupMeshes.Count == 0 || !RenderFilters.IsSceneFilterEnabled(SceneFilterKind.Markup))
@@ -69,6 +72,12 @@ public partial class AlienScene
 
 		Vector3 origin = camera.ProjectRayOrigin(screenPosition);
 		Vector3 direction = camera.ProjectRayNormal(screenPosition).Normalized();
+		//A progressive click beyond a selected placement looks through its
+		//markup. Ctrl+MMB still needs the placement itself to enter it.
+		Node3D selected = null;
+		if (!drilling && PreviewVisibilitySettings.DeepSelectMode == PreviewVisibilitySettings.DeepSelectModeKind.DeepSelect
+			&& TryGetSelectedEntity(out Node3D current))
+			selected = current;
 		Commands commands = _content.Level.Commands;
 		foreach (Node node in _parentNode.GetTree().GetNodesInGroup(LevelViewerCompositeFocus.MarkupGroupName))
 		{
@@ -77,23 +86,35 @@ public partial class AlienScene
 				|| markup.GetParent() is not Node3D instance || instance == _parentNode
 				|| !LevelViewerPick.TryHitMarkup(markup, camera, origin, direction, out float distance)
 				|| (hit.HasValue && distance >= hit.Value.Distance)
-				|| !LevelViewerCompositeFocus.IsPickOwnerInScope(instance, commands))
+				|| (selected != null && (selected == instance || instance.IsAncestorOf(selected)))
+				|| !_nodeEntities.TryGetValue(instance, out Entity entity)
+				|| !LevelViewerPick.IsCompositeInstanceEntity(entity, commands))
 				continue;
 
-			//A deeper descendant selects the same direct child as a model in that descendant.
-			for (Node current = instance; current != null && current != _parentNode; current = current.GetParent())
-			{
-				if (current is not Node3D placement || !_nodeEntities.TryGetValue(placement, out Entity entity))
-					continue;
-				if (placement.IsQueuedForDeletion() || LevelViewerPick.IsOwnerSuppressed(placement))
-					break;
-				if (!TryGetOwnerCompositeId(placement, out uint owner) || owner != active)
-					continue;
-				if (LevelViewerPick.IsCompositeInstanceEntity(entity, commands))
-					hit = new LevelViewerPick.PickHit(placement, distance) { Position = origin + direction * distance };
-				break;
-			}
+			if (IsMarkupBelowActiveInstance(instance, active))
+				hit = new LevelViewerPick.PickHit(instance, distance) { Position = origin + direction * distance };
 		}
+	}
+
+	//Use the live breadcrumb rather than the grey-out cache, which can still
+	//refer to the previous placement while a hierarchy change is being applied.
+	private bool IsMarkupBelowActiveInstance(Node3D instance, uint active)
+	{
+		uint[] path = PreviewVisibilitySettings.ActiveInstanceEntityPath;
+		int remaining = path.Length;
+		bool found = false;
+		for (Node current = instance; current != null && current != _parentNode; current = current.GetParent())
+		{
+			if (current.IsQueuedForDeletion()) return false;
+			if (current is not Node3D placement || !_nodeEntities.TryGetValue(placement, out Entity entity))
+				continue;
+			if (LevelViewerPick.IsOwnerSuppressed(placement)) return false;
+			if (!found)
+				found = TryGetOwnerCompositeId(placement, out uint owner) && owner == active;
+			else if (remaining > 0 && path[--remaining] != entity.shortGUID.AsUInt32)
+				return false;
+		}
+		return found && remaining == 0;
 	}
 
 	/// <summary>Markup onto every instance of a marked composite that hasn't got it (after a populate, or a new set).</summary>

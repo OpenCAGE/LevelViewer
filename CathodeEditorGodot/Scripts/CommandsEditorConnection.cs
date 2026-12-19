@@ -3334,7 +3334,7 @@ public partial class CommandsEditorConnection : Node3D
         if (_scene == null || camera == null || !_scene.Content.Loaded)
             return;
 
-        if (!_scene.TryPickSelectionTarget(camera, screenPosition, out LevelViewerPick.SelectionTarget target, out _))
+        if (!_scene.TryPickSelectionTarget(camera, screenPosition, out LevelViewerPick.SelectionTarget target, out Node3D hitNode))
         {
             //Ctrl- or shift-clicking nothing leaves the selection alone rather than dropping it
             if (change == SelectionChange.Replace)
@@ -3384,7 +3384,7 @@ public partial class CommandsEditorConnection : Node3D
                 break;
             case PreviewVisibilitySettings.DeepSelectModeKind.DeepSelect:
             {
-                deepSelectDepth = ResolveProgressiveDeepSelectDepth(target, activeCompositeId);
+                deepSelectDepth = ResolveProgressiveDeepSelectDepth(target, activeCompositeId, hitNode);
                 if (deepSelectDepth > 0)
                 {
                     built = TryPickDeepSelectViaAlias(
@@ -4897,7 +4897,7 @@ public partial class CommandsEditorConnection : Node3D
             _progressiveDeepSelectLeafId);
     }
 
-    private int ResolveProgressiveDeepSelectDepth(LevelViewerPick.SelectionTarget target, uint activeCompositeId)
+    private int ResolveProgressiveDeepSelectDepth(LevelViewerPick.SelectionTarget target, uint activeCompositeId, Node3D hitNode)
     {
         uint[] instancePath = PreviewVisibilitySettings.ActiveInstanceEntityPath ?? Array.Empty<uint>();
         Commands commands = _scene?.Content?.Level?.Commands;
@@ -4912,6 +4912,17 @@ public partial class CommandsEditorConnection : Node3D
         bool samePick = ProgressiveDeepSelectTargetsMatch(target, activeCompositeId, instancePath);
 
         int depth = samePick ? _progressiveDeepSelectDepth + 1 : 0;
+        //Looking through a selected markup shape changes the leaf. If the new
+        //hit is inside that placement, continue there instead of starting over.
+        if (!samePick && _scene.TryGetSelectedEntity(out Node3D selected)
+            && selected.IsAncestorOf(hitNode)
+            && selected.GetNodeOrNull<MeshInstance3D>(AlienScene.MarkupNodePath) is MeshInstance3D markup
+            && markup.IsVisibleInTree())
+        {
+            var placement = LevelViewerPick.BuildSelectionTarget(selected, _scene.ParentNode, _scene.NodeEntities);
+            if (placement.HasValue)
+                depth = LevelViewerPick.GetDeepSelectMaxDepth(placement.Value, activeCompositeId, instancePath, commands) + 1;
+        }
         depth = Math.Min(depth, maxDepth);
 
         _progressiveDeepSelectLeafId = leafId;

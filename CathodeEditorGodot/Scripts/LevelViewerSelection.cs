@@ -141,6 +141,12 @@ public static class LevelViewerSelection
     /// </summary>
     public static void ReapplyAfterSplineEditRefresh() => Reapply(recollectEmpty: true);
 
+    public static void RecollectAfterMarkupChange()
+    {
+        _selectionMeshes.Clear();
+        Reapply(recollectEmpty: true);
+    }
+
     private static void Reapply(bool recollectEmpty)
     {
         if (_selectionRoots.Count == 0)
@@ -200,7 +206,7 @@ public static class LevelViewerSelection
             return;
 
         int before = _selectionMeshes.Count;
-        LevelViewerPick.CollectPickMeshesForEntitySubtree(selected, _selectionMeshes);
+        LevelViewerPick.CollectPickMeshesForEntitySubtree(selected, _selectionMeshes, includeMarkup: true);
         if (_selectionMeshes.Count > before)
             return;
 
